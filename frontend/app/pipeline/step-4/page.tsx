@@ -1,14 +1,42 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { usePipelineStore } from '@/store/usePipelineStore';
 
 export default function Step4KonfirmasiKonfigurasi() {
-  const { userProfile } = usePipelineStore();
+  const { 
+    userProfile, 
+    genotypeFile, 
+    phenotypeFile, 
+    selectedModel, 
+    setSelectedModel, 
+    qualityControl, 
+    setQualityControl 
+  } = usePipelineStore();
 
-  const [modelGwas, setModelGwas] = useState('Logistic Regression');
-  const [parameterQC, setParameterQC] = useState('MAF >= 0.05, Call Rate >= 0.95');
+  // Sinkronisasi state lokal dengan data Zustand dari Step 1 dan Step 3
+  const [modelGwas, setModelGwas] = useState(selectedModel || 'Logistic Regression');
+  const [parameterQC, setParameterQC] = useState(
+    qualityControl?.mafThreshold 
+      ? `MAF >= ${qualityControl.mafThreshold}, Call Rate >= 0.95` 
+      : 'MAF >= 0.05, Call Rate >= 0.95'
+  );
+
+  // Update Zustand secara otomatis saat dropdown di Step 4 diubah
+  useEffect(() => {
+    if (setSelectedModel) {
+      setSelectedModel(modelGwas);
+    }
+  }, [modelGwas, setSelectedModel]);
+
+  const handleQcChange = (value: string) => {
+    setParameterQC(value);
+    if (setQualityControl) {
+      const mafVal = parseFloat(value.replace(/[^0-9.]/g, '')) || 0.05;
+      setQualityControl({ mafThreshold: mafVal });
+    }
+  };
 
   const projectName = 'Diabetes_T2D_Cohort_2026';
 
@@ -101,12 +129,16 @@ export default function Step4KonfirmasiKonfigurasi() {
 
               <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-2">
                 <label className="text-xs font-medium text-slate-500">Data Genotipe</label>
-                <div className="md:col-span-2 bg-slate-50 border border-slate-200 rounded-md px-3.5 py-2 text-xs text-slate-700 font-mono">data_pasien.bed/bim/fam</div>
+                <div className="md:col-span-2 bg-slate-50 border border-slate-200 rounded-md px-3.5 py-2 text-xs text-slate-700 font-mono">
+                  {genotypeFile ? genotypeFile.name : 'data_pasien.bed/bim/fam'}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-2">
                 <label className="text-xs font-medium text-slate-500">Data Fenotipe</label>
-                <div className="md:col-span-2 bg-slate-50 border border-slate-200 rounded-md px-3.5 py-2 text-xs text-slate-700 font-mono">pheno_traits.csv</div>
+                <div className="md:col-span-2 bg-slate-50 border border-slate-200 rounded-md px-3.5 py-2 text-xs text-slate-700 font-mono">
+                  {phenotypeFile ? phenotypeFile.name : 'pheno_traits.csv'}
+                </div>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-2">
@@ -123,7 +155,7 @@ export default function Step4KonfirmasiKonfigurasi() {
               <div className="grid grid-cols-1 md:grid-cols-3 items-center gap-2">
                 <label className="text-xs font-medium text-slate-500">Parameter QC</label>
                 <div className="md:col-span-2 relative">
-                  <select value={parameterQC} onChange={(e) => setParameterQC(e.target.value)} className="w-full appearance-none bg-white border border-slate-200 rounded-md px-3.5 py-2 text-xs text-slate-800 pr-10 focus:outline-none focus:border-blue-500 transition cursor-pointer">
+                  <select value={parameterQC} onChange={(e) => handleQcChange(e.target.value)} className="w-full appearance-none bg-white border border-slate-200 rounded-md px-3.5 py-2 text-xs text-slate-800 pr-10 focus:outline-none focus:border-blue-500 transition cursor-pointer">
                     <option value="MAF >= 0.05, Call Rate >= 0.95">MAF &gt;= 0.05, Call Rate &gt;= 0.95</option>
                     <option value="MAF >= 0.01, Call Rate >= 0.90">MAF &gt;= 0.01, Call Rate &gt;= 0.90</option>
                     <option value="MAF >= 0.10, Call Rate >= 0.98">MAF &gt;= 0.10, Call Rate &gt;= 0.98</option>

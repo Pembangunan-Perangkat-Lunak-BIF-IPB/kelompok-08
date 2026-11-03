@@ -27,7 +27,7 @@ export default function LoginPage() {
       formData.append('password', password);
 
       // 2. Gunakan .env.local dengan Fallback IP Laptop Back-End (bukan localhost)
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://192.168.100.149:8000';
+      const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://192.168.33.97:8000';
 
       const response = await fetch(`${API_URL.replace(/\/$/, '')}/api/login`, {
         method: 'POST',

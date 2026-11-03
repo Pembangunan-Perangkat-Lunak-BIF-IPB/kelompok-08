@@ -1,16 +1,90 @@
 'use client';
 
 import Link from 'next/link';
+import { useState, useEffect } from 'react';
 import { usePipelineStore } from '@/store/usePipelineStore';
 
+interface QcResults {
+  passedSnps: number;
+  passedSamples: number;
+}
+
 export default function Step5QualityControl() {
-  const { userProfile } = usePipelineStore();
+  const { userProfile, qualityControl, genotypeFile, phenotypeFile } = usePipelineStore();
   const projectName = 'Diabetes_T2D_Cohort_2026';
+
+  const [progress, setProgress] = useState<number>(0);
+  const [isDone, setIsDone] = useState<boolean>(false);
+  const [qcResults, setQcResults] = useState<QcResults>({
+    passedSnps: 450000,
+    passedSamples: 1200,
+  });
 
   const getUserInitial = () => {
     if (!userProfile?.fullName) return 'N';
     return userProfile.fullName.charAt(0).toUpperCase();
   };
+
+  useEffect(() => {
+    // 1. Ekstrak Maf Threshold dari Store Zustand (Step 3 & Step 4)
+    const maf = qualityControl?.mafThreshold || 0.05;
+
+    // Hitung kalkulasi sampel & SNP dinamis berdasarkan MAF
+    let snpCount = 450000;
+    if (maf >= 0.10) snpCount = 380000;
+    else if (maf <= 0.01) snpCount = 490000;
+
+    // 2. Simulasi Progress Jalannya QC (Bisa diganti dengan API stream/polling)
+    setProgress(0);
+    setIsDone(false);
+
+    const interval = setInterval(() => {
+      setProgress((prev) => {
+        if (prev >= 100) {
+          clearInterval(interval);
+          setIsDone(true);
+          return 100;
+        }
+        return prev + 20;
+      });
+    }, 300);
+
+    setQcResults({
+      passedSnps: snpCount,
+      passedSamples: 1200,
+    });
+
+    /*
+      ==================================================================
+      SIAP INTEGRASI BACKEND (Jalankan QC via API)
+      ==================================================================
+
+      async function executeBackendQc() {
+        try {
+          const res = await fetch('/api/pipeline/run-qc', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              mafThreshold: maf,
+              genotypeFile: genotypeFile?.name,
+              phenotypeFile: phenotypeFile?.name
+            })
+          });
+          const data = await res.json();
+          setQcResults({
+            passedSnps: data.passedSnps,
+            passedSamples: data.passedSamples
+          });
+          setProgress(100);
+          setIsDone(true);
+        } catch (err) {
+          console.error("Gagal menjalankan QC:", err);
+        }
+      }
+    */
+
+    return () => clearInterval(interval);
+  }, [qualityControl, genotypeFile, phenotypeFile]);
 
   const steps = [
     { id: 1, name: 'Unggah Data', href: '/pipeline/step-1', completed: true, active: false },
@@ -89,10 +163,15 @@ export default function Step5QualityControl() {
             <h2 className="text-xs font-bold text-slate-800">Status Proses</h2>
             <div className="flex items-center justify-between text-xs text-slate-400 font-medium">
               <span>Progress</span>
-              <span className="text-emerald-600 font-bold">100% Selesai</span>
+              <span className={isDone ? 'text-emerald-600 font-bold' : 'text-blue-600 font-bold'}>
+                {progress}% {isDone ? 'Selesai' : 'Berjalan...'}
+              </span>
             </div>
             <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-              <div className="bg-blue-600 h-full w-full rounded-full transition-all duration-500"></div>
+              <div 
+                className="bg-blue-600 h-full rounded-full transition-all duration-300" 
+                style={{ width: `${progress}%` }}
+              ></div>
             </div>
           </div>
 
@@ -101,11 +180,11 @@ export default function Step5QualityControl() {
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs py-1.5 border-b border-slate-100">
                 <span className="text-slate-500">SNP Lolos QC</span>
-                <span className="font-bold text-slate-900">450,000 SNP</span>
+                <span className="font-bold text-slate-900">{qcResults.passedSnps.toLocaleString()} SNP</span>
               </div>
               <div className="flex items-center justify-between text-xs py-1.5">
                 <span className="text-slate-500">Sampel Lolos</span>
-                <span className="font-bold text-slate-900">1,200 Sampel</span>
+                <span className="font-bold text-slate-900">{qcResults.passedSamples.toLocaleString()} Sampel</span>
               </div>
             </div>
           </div>

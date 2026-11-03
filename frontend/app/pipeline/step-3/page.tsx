@@ -5,19 +5,46 @@ import { useState } from 'react';
 import { usePipelineStore } from '@/store/usePipelineStore';
 
 export default function Step3KonfigurasiAnalisis() {
-  const { userProfile } = usePipelineStore();
+  const { 
+    userProfile, 
+    qualityControl, 
+    setQualityControl, 
+    selectedModel, 
+    setSelectedModel,
+    pcaConfig,
+    setPcaConfig 
+  } = usePipelineStore();
 
   const [tujuanAnalisis, setTujuanAnalisis] = useState('Analisis Asosiasi Genomik');
   const [tipeTrait, setTipeTrait] = useState('Biner (Case / Control)');
-  const [modelGwas, setModelGwas] = useState('Logistic Regression');
-  const [minorAllele, setMinorAllele] = useState('MAF >= 0.05');
-  const [strukturPopulasi, setStrukturPopulasi] = useState('Sertakan Hasil PCA (5 PC)');
+  const [modelGwasState, setModelGwasState] = useState(selectedModel || 'Logistic Regression');
+  const [minorAllele, setMinorAllele] = useState(
+    qualityControl?.mafThreshold ? `MAF >= ${qualityControl.mafThreshold}` : 'MAF >= 0.05'
+  );
+  const [strukturPopulasi, setStrukturPopulasi] = useState(
+    pcaConfig?.numPCs ? `Sertakan Hasil PCA (${pcaConfig.numPCs})` : 'Sertakan Hasil PCA (5 PC)'
+  );
 
   const projectName = 'Diabetes_T2D_Cohort_2026';
 
   const getUserInitial = () => {
     if (!userProfile?.fullName) return 'N';
     return userProfile.fullName.charAt(0).toUpperCase();
+  };
+
+  const saveConfiguration = () => {
+    if (setSelectedModel) {
+      setSelectedModel(modelGwasState);
+    }
+    if (setQualityControl) {
+      const mafVal = parseFloat(minorAllele.replace(/[^0-9.]/g, '')) || 0.05;
+      setQualityControl({ mafThreshold: mafVal });
+    }
+    if (setPcaConfig) {
+      const pcMatch = strukturPopulasi.match(/\d+ PC/);
+      const pcVal = pcMatch ? pcMatch[0] : '5 PC';
+      setPcaConfig({ numPCs: pcVal });
+    }
   };
 
   const steps = [
@@ -75,6 +102,7 @@ export default function Step3KonfigurasiAnalisis() {
             <Link
               key={step.id}
               href={step.href}
+              onClick={saveConfiguration}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-xs transition duration-150 ${
                 step.active ? 'bg-blue-600 text-white font-semibold shadow-md shadow-blue-600/30' : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900/50'
               }`}
@@ -128,7 +156,7 @@ export default function Step3KonfigurasiAnalisis() {
               <div>
                 <label className="block text-[10px] font-bold tracking-wider text-slate-500 uppercase mb-1.5">MODEL GWAS</label>
                 <div className="relative">
-                  <select value={modelGwas} onChange={(e) => setModelGwas(e.target.value)} className="w-full appearance-none bg-white border border-slate-200 rounded-md px-3.5 py-2.5 text-xs text-slate-800 pr-10 focus:outline-none focus:border-blue-500 transition cursor-pointer">
+                  <select value={modelGwasState} onChange={(e) => setModelGwasState(e.target.value)} className="w-full appearance-none bg-white border border-slate-200 rounded-md px-3.5 py-2.5 text-xs text-slate-800 pr-10 focus:outline-none focus:border-blue-500 transition cursor-pointer">
                     <option value="Logistic Regression">Logistic Regression</option>
                     <option value="Linear Regression">Linear Regression</option>
                     <option value="Linear Mixed Model (LMM)">Linear Mixed Model (LMM)</option>
@@ -167,8 +195,8 @@ export default function Step3KonfigurasiAnalisis() {
       </div>
 
       <footer className="relative z-10 w-full h-16 border-t border-slate-800/80 bg-[#020617]/90 backdrop-blur-md px-6 flex items-center justify-between">
-        <Link href="/pipeline/step-2" className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg transition">Kembali</Link>
-        <Link href="/pipeline/step-4" className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition shadow-md shadow-blue-600/30">Konfirmasi</Link>
+        <Link href="/pipeline/step-2" onClick={saveConfiguration} className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg transition">Kembali</Link>
+        <Link href="/pipeline/step-4" onClick={saveConfiguration} className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition shadow-md shadow-blue-600/30">Konfirmasi</Link>
       </footer>
     </div>
   );

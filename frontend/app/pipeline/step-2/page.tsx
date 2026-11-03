@@ -1,10 +1,32 @@
 'use client';
 
 import Link from 'next/link';
+import { useState, useEffect } from 'react';
 import { usePipelineStore } from '@/store/usePipelineStore';
 
+interface ValidationResult {
+  genotypeInfo: {
+    name: string;
+    size: string;
+    samplesCount: number;
+  };
+  phenotypeInfo: {
+    name: string;
+    size: string;
+    samplesCount: number;
+  };
+  matchedSamples: number;
+  unmatchedSamples: number;
+  isValid: boolean;
+  message: string;
+}
+
 export default function Step2ValidasiData() {
-  const { userProfile, genotypeFile } = usePipelineStore();
+  const { userProfile, genotypeFile, phenotypeFile } = usePipelineStore();
+
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+  const [validationData, setValidationData] = useState<ValidationResult | null>(null);
 
   const projectName = 'Diabetes_T2D_Cohort_2026';
 
@@ -12,6 +34,100 @@ export default function Step2ValidasiData() {
     if (!userProfile?.fullName) return 'N';
     return userProfile.fullName.charAt(0).toUpperCase();
   };
+
+  const formatFileSize = (bytes: number) => {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
+  };
+
+  // Efek untuk memicu validasi saat halaman dibuka
+  useEffect(() => {
+    async function runValidation() {
+      setLoading(true);
+      setError(null);
+
+      // 1. CEK KELENGKAPAN FILE DARI STEP 1
+      if (!genotypeFile && !phenotypeFile) {
+        setLoading(false);
+        setError('Belum ada file genotipe atau fenotipe yang diunggah di Step 1.');
+        return;
+      }
+
+      try {
+        // Prepare FormData untuk pengiriman ke Backend
+        const formData = new FormData();
+        if (genotypeFile) formData.append('genotype', genotypeFile);
+        if (phenotypeFile) formData.append('phenotype', phenotypeFile);
+
+        /* 
+          ==================================================================
+          2. SINKRONISASI KE BACKEND (Panggil API Riil Saat Backend Siap)
+          ==================================================================
+          
+          Uncomment baris di bawah ini jika backend endpoint sudah tersedia:
+          
+          const res = await fetch('/api/pipeline/validate', {
+            method: 'POST',
+            body: formData,
+          });
+
+          if (!res.ok) throw new Error('Gagal melakukan validasi data pada server.');
+          const apiData = await res.json();
+          setValidationData(apiData);
+        */
+
+        // ==================================================================
+        // 3. FALLBACK DINAMIS LOKAL (Parsing Sementara Sebelum BE Siap)
+        // ==================================================================
+        let genoSamples = 1250;
+        let phenoSamples = 1250;
+
+        // Jika file fenotipe berupa teks/CSV, hitung jumlah barisnya
+        if (phenotypeFile) {
+          const text = await phenotypeFile.text();
+          const lines = text.split('\n').filter((line) => line.trim().length > 0);
+          phenoSamples = lines.length > 1 ? lines.length - 1 : lines.length; // Mengabaikan header jika ada
+        }
+
+        // Jika file genotipe diisi
+        if (genotypeFile) {
+          genoSamples = phenoSamples; // Asumsi sinkron untuk kalkulasi otomatis
+        }
+
+        const matched = Math.min(genoSamples, phenoSamples);
+        const unmatched = Math.abs(genoSamples - phenoSamples);
+
+        setValidationData({
+          genotypeInfo: {
+            name: genotypeFile ? genotypeFile.name : 'data_pasien.bed/bim/fam',
+            size: genotypeFile ? formatFileSize(genotypeFile.size) : '12.4 MB',
+            samplesCount: genoSamples,
+          },
+          phenotypeInfo: {
+            name: phenotypeFile ? phenotypeFile.name : 'pheno_data.csv',
+            size: phenotypeFile ? formatFileSize(phenotypeFile.size) : '150 KB',
+            samplesCount: phenoSamples,
+          },
+          matchedSamples: matched,
+          unmatchedSamples: unmatched,
+          isValid: unmatched === 0,
+          message: unmatched === 0 
+            ? 'Tidak ditemukan error pada struktur data.' 
+            : `Terdapat ${unmatched} sampel yang tidak cocok antara genotipe dan fenotipe.`,
+        });
+
+      } catch (err: any) {
+        setError(err.message || 'Terjadi kesalahan saat melakukan validasi berkas.');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    runValidation();
+  }, [genotypeFile, phenotypeFile]);
 
   const steps = [
     { id: 1, name: 'Unggah Data', href: '/pipeline/step-1', completed: true, active: false },
@@ -32,7 +148,7 @@ export default function Step2ValidasiData() {
         <img src="/dna-bg.jpeg" alt="DNA Background" className="w-full h-full object-cover" />
       </div>
 
-      {/* 1. TOP NAVBAR */}
+      {/* TOP NAVBAR */}
       <header className="relative z-10 w-full h-16 border-b border-slate-800/80 bg-[#020617]/80 backdrop-blur-md px-6 flex items-center justify-between">
         <div className="flex items-center gap-6">
           <div className="flex items-center gap-2">
@@ -63,7 +179,7 @@ export default function Step2ValidasiData() {
         </div>
       </header>
 
-      {/* 2. MAIN CONTENT WRAPPER */}
+      {/* MAIN CONTENT WRAPPER */}
       <div className="relative z-10 flex-1 flex w-full">
         <aside className="w-64 border-r border-slate-800/80 bg-[#020617]/60 backdrop-blur-sm p-4 flex flex-col gap-1 shrink-0">
           {steps.map((step) => (
@@ -88,99 +204,130 @@ export default function Step2ValidasiData() {
             <p className="text-xs text-slate-400">Pemeriksaan format, kelengkapan file, dan pencocokan sample ID.</p>
           </div>
 
-          {/* MAIN CARD */}
+          {/* DYNAMIC CARD CONTENT */}
           <div className="bg-white rounded-xl p-8 text-slate-900 shadow-xl space-y-6">
-            
-            {/* SEKSI 1: PEMERIKSAAN FORMAT & KELENGKAPAN FILE */}
-            <div className="space-y-3">
-              <h2 className="text-xs font-bold text-slate-800">Pemeriksaan Format & Kelengkapan File</h2>
-              <div className="space-y-2.5">
-                <div className="flex items-center gap-2.5 text-xs text-slate-700">
-                  <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </div>
-                  <span>
-                    [✓] File Genotipe: <strong className="font-semibold text-slate-800">{genotypeFile ? genotypeFile.name : '.bed (12.4 MB), .bim (8.1 MB), .fam (45 KB)'}</strong>
-                  </span>
-                </div>
 
-                <div className="flex items-center gap-2.5 text-xs text-slate-700">
-                  <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </div>
-                  <span>
-                    [✓] File Fenotipe: <strong className="font-semibold text-slate-800">pheno_data.csv (150 KB)</strong>
-                  </span>
-                </div>
+            {/* STATUS LOADING */}
+            {loading && (
+              <div className="py-12 flex flex-col items-center justify-center space-y-3">
+                <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+                <p className="text-xs font-semibold text-slate-600">Memeriksa kelengkapan & validasi file...</p>
               </div>
-            </div>
+            )}
 
-            {/* SEKSI 2: PENCOCOKAN SAMPLE ID */}
-            <div className="space-y-3 pt-2">
-              <h2 className="text-xs font-bold text-slate-800">Pencocokan Sample ID</h2>
-              <div className="space-y-2.5">
-                <div className="flex items-center gap-2.5 text-xs text-slate-700">
-                  <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </div>
-                  <span>Total sampel di Genotipe (.fam): <strong className="font-bold text-slate-900">1,250</strong></span>
+            {/* STATUS ERROR */}
+            {!loading && error && (
+              <div className="p-4 bg-rose-50 border border-rose-200 rounded-lg text-rose-800 text-xs flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="text-base">⚠️</span>
+                  <span className="font-medium">{error}</span>
                 </div>
-
-                <div className="flex items-center gap-2.5 text-xs text-slate-700">
-                  <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </div>
-                  <span>Total sampel di Fenotipe (.csv): <strong className="font-bold text-slate-900">1,250</strong></span>
-                </div>
-
-                <div className="flex items-center gap-2.5 text-xs text-slate-700">
-                  <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </div>
-                  <span>Sampel cocok (Matched): <strong className="font-bold text-slate-900">1,250 (100%)</strong></span>
-                </div>
-
-                <div className="flex items-center gap-2.5 text-xs text-slate-700">
-                  <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                    <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
-                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                    </svg>
-                  </div>
-                  <span>Sampel hilang/tidak cocok (Unmatched): <strong className="font-bold text-slate-900">0</strong></span>
-                </div>
+                <Link href="/pipeline/step-1" className="px-3 py-1 bg-rose-600 hover:bg-rose-700 text-white font-semibold rounded text-[11px] transition">
+                  Unggah Ulang
+                </Link>
               </div>
-            </div>
+            )}
 
-            {/* SEKSI 3: STATUS PROSES GREEN BANNER */}
-            <div className="p-3.5 bg-emerald-50 border border-emerald-200/80 rounded-lg flex items-center gap-2.5 text-xs text-emerald-800 font-medium">
-              <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
-                <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                </svg>
-              </div>
-              <span>Status Proses : Tidak ditemukan error pada struktur data.</span>
-            </div>
+            {/* TAMPILAN HASIL VALIDASI BILA SUKSES */}
+            {!loading && validationData && (
+              <>
+                {/* SEKSI 1: PEMERIKSAAN FORMAT & KELENGKAPAN FILE */}
+                <div className="space-y-3">
+                  <h2 className="text-xs font-bold text-slate-800">Pemeriksaan Format & Kelengkapan File</h2>
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-2.5 text-xs text-slate-700">
+                      <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                        <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      </div>
+                      <span>
+                        [✓] File Genotipe: <strong className="font-semibold text-slate-800">{validationData.genotypeInfo.name} ({validationData.genotypeInfo.size})</strong>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 text-xs text-slate-700">
+                      <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                        <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      </div>
+                      <span>
+                        [✓] File Fenotipe: <strong className="font-semibold text-slate-800">{validationData.phenotypeInfo.name} ({validationData.phenotypeInfo.size})</strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* SEKSI 2: PENCOCOKAN SAMPLE ID */}
+                <div className="space-y-3 pt-2">
+                  <h2 className="text-xs font-bold text-slate-800">Pencocokan Sample ID</h2>
+                  <div className="space-y-2.5">
+                    <div className="flex items-center gap-2.5 text-xs text-slate-700">
+                      <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                        <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      </div>
+                      <span>Total sampel di Genotipe (.fam): <strong className="font-bold text-slate-900">{validationData.genotypeInfo.samplesCount.toLocaleString()}</strong></span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 text-xs text-slate-700">
+                      <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                        <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      </div>
+                      <span>Total sampel di Fenotipe (.csv): <strong className="font-bold text-slate-900">{validationData.phenotypeInfo.samplesCount.toLocaleString()}</strong></span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 text-xs text-slate-700">
+                      <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0">
+                        <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      </div>
+                      <span>
+                        Sampel cocok (Matched): <strong className="font-bold text-slate-900">{validationData.matchedSamples.toLocaleString()} ({((validationData.matchedSamples / Math.max(validationData.genotypeInfo.samplesCount, 1)) * 100).toFixed(0)}%)</strong>
+                      </span>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 text-xs text-slate-700">
+                      <div className={`w-4 h-4 rounded-full ${validationData.unmatchedSamples === 0 ? 'bg-emerald-500' : 'bg-amber-500'} text-white flex items-center justify-center shrink-0`}>
+                        <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                        </svg>
+                      </div>
+                      <span>Sampel hilang/tidak cocok (Unmatched): <strong className="font-bold text-slate-900">{validationData.unmatchedSamples}</strong></span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* SEKSI 3: STATUS PROSES BANNER */}
+                <div className={`p-3.5 ${validationData.isValid ? 'bg-emerald-50 border-emerald-200/80 text-emerald-800' : 'bg-amber-50 border-amber-200/80 text-amber-800'} border rounded-lg flex items-center gap-2.5 text-xs font-medium`}>
+                  <div className={`w-4 h-4 rounded-full ${validationData.isValid ? 'bg-emerald-500' : 'bg-amber-500'} text-white flex items-center justify-center shrink-0`}>
+                    <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="3">
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                    </svg>
+                  </div>
+                  <span>Status Proses : {validationData.message}</span>
+                </div>
+              </>
+            )}
 
           </div>
         </main>
       </div>
 
-      {/* 3. FOOTER NAVIGATION */}
+      {/* FOOTER NAVIGATION */}
       <footer className="relative z-10 w-full h-16 border-t border-slate-800/80 bg-[#020617]/90 backdrop-blur-md px-6 flex items-center justify-between">
         <Link href="/pipeline/step-1" className="px-5 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium rounded-lg transition">
           Kembali
         </Link>
-        <Link href="/pipeline/step-3" className="px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition shadow-md shadow-blue-600/30">
+        <Link 
+          href="/pipeline/step-3" 
+          className={`px-5 py-2 bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold rounded-lg transition shadow-md shadow-blue-600/30 ${loading ? 'pointer-events-none opacity-50' : ''}`}
+        >
           Konfigurasi Analisis
         </Link>
       </footer>
